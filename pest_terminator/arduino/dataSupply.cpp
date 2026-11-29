@@ -5,8 +5,6 @@
  */
 
 #include "RTC.h"
-
-// List of pest images to send
 const char* pestImages[] = {
   "rodent.jpg",
   "boar.jpg",
@@ -16,6 +14,7 @@ const char* pestImages[] = {
   "farm.jpg"
 };
 const int N = sizeof(pestImages) / sizeof(pestImages[0]);
+const int ALERT_PIN = 13;
 int i = 0;
 
 void setup() {
@@ -32,6 +31,7 @@ void setup() {
   RTC.setTime(startTime);
 
   randomSeed(analogRead(A0));
+  pinMode(ALERT_PIN, OUTPUT);
 }
 
 void printTimestamp() {
@@ -44,7 +44,25 @@ void printTimestamp() {
   Serial.print(buf);
 }
 
-// Send a pest image name and with current time every 3 seconds
+void checkAlert() {
+  if (Serial.available()) {
+    String cmd = Serial.readStringUntil('\n');
+    if (cmd.startsWith("ALERT")) {
+      digitalWrite(ALERT_PIN, HIGH);
+      delay(1000);
+      digitalWrite(ALERT_PIN, LOW);
+    }
+  }
+}
+
+void waitAndCheck(unsigned long ms) {
+  unsigned long start = millis();
+  while (millis() - start < ms) {
+    checkAlert();
+    delay(10);
+  }
+}
+
 void loop() {
   Serial.print("SENDING:");
   Serial.print(pestImages[i]);
@@ -55,5 +73,5 @@ void loop() {
   printTimestamp();
   Serial.println();
   
-  delay(3000);
+  waitAndCheck(3000);
 }

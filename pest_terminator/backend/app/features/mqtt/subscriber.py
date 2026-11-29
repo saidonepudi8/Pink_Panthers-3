@@ -10,6 +10,8 @@ from datetime import datetime, timezone
 from app.features.predict.classifier import classify, get_model, InvalidImageError
 
 TOPIC = "pest_images/"
+AWS_TOPIC = "pest/detections"   # bridged to AWS IoT by mosquitto.conf
+ALERT_TOPIC = "pest/alert"      # local only; bridge.py forwards it to the Arduino
 ASSETS = Path(__file__).resolve().parents[4] / "assets"
 
 # Subscribe to MQTT broker
@@ -44,13 +46,27 @@ def on_message(client, userdata, msg):
         print(f"{filename}: {e}")
         return
 
-    # Print result for now. TODO: Connect to AWS IoT
+    # Prepare output
     output = {
         "pest": result["species"],
         "confidence": round(result["confidence"], 2),
         "timestamp": sent_at,
     }
-    print(json.dumps(output))
+
+    if output["confidence"] > 0.7:
+        print(f"High confidence pest detected: {output['pest']} ({output['confidence']})")
+
+        # Publish locally with QoS 1. Mosquitto's bridge forwards it to AWS IoT if laptop online.
+        # Else keeps it queued (on disk).
+        info = client.publish(AWS_TOPIC, json.dumps(output), qos=1)
+        print(f"Queued for AWS IoT (mid={info.mid}): {json.dumps(output)}")
+
+        # Regardless of WiFi, trigger the buzzer/LED
+        client.publish(ALERT_TOPIC, "ALERT", qos=0)
+    else:
+        print(f"Low confidence pest detected: {output['pest']} ({output['confidence']})")
+        print("Discarded.")
+
 
 
 def main():

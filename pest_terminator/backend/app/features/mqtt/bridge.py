@@ -8,13 +8,25 @@ from datetime import datetime, timezone
 PORT = "COM6"      # Arduino UNO on COM6
 BAUD = 115200
 TOPIC = "pest_images/"
+ALERT_TOPIC = "pest/alert"
+
+def on_connect(client, ser, flags, reason_code, properties):
+    client.subscribe(ALERT_TOPIC)
+
+def on_message(client, ser, msg):
+    ser.write(b"ALERT\n")
+    print("  -> alert sent to Arduino")
 
 def main():
     client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
-    client.connect("localhost", 1883)
-    client.loop_start()
+    client.on_connect = on_connect
+    client.on_message = on_message
 
     with serial.Serial(PORT, BAUD, timeout=1) as ser:
+        client.user_data_set(ser)          # lets callbacks reach serial port (LED alert :P)
+        client.connect("localhost", 1883)
+        client.loop_start()
+
         time.sleep(2)                                   # let the board settle after the port opens
         ser.write(f"T{int(time.time())}\n".encode())    # time sync w Arduino once bridge connected
         print(f"Sent time sync, listening on {PORT}...")
