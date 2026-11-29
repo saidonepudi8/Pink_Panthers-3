@@ -24,7 +24,7 @@ def main():
 
     with serial.Serial(PORT, BAUD, timeout=1) as ser:
         client.user_data_set(ser)          # lets callbacks reach serial port (LED alert :P)
-        client.connect("localhost", 1883)
+        client.connect("127.0.0.1", 1883)
         client.loop_start()
 
         time.sleep(2)                                   # let the board settle after the port opens

@@ -77,7 +77,7 @@ def main():
     client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
     client.on_connect = on_connect
     client.on_message = on_message
-    client.connect("localhost", 1883)
+    client.connect("127.0.0.1", 1883)
     client.loop_forever()
 
 
