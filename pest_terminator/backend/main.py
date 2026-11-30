@@ -28,8 +28,8 @@ def main():
 # Send bytes to Arduino through port
 @app.get("/api/spray")
 def spray():
-    # Intialize serial comms
-    arduino = serial.Serial(port='COM3', baudrate=9600, timeout=0.1)
+    # Intialize serial comms. COM6 for R4, COM3 for R3.
+    arduino = serial.Serial(port='COM6', baudrate=9600, timeout=0.1)
     time.sleep(2)
 
     try:
