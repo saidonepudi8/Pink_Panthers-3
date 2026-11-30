@@ -27,7 +27,7 @@ class AlertsController extends GetxController {
       status: AlertStatus.newDetection,
       detectedAt: DateTime(2025, 5, 14, 7, 42),
       matchPercent: 89,
-      imageSrc: 'assets/rodent.png',
+      imageSrc: 'assets/rodent.jpg',
     ),
     PestAlert(
       id: '2',
