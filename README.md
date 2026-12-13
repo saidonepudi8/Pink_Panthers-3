@@ -23,6 +23,9 @@ them early:
 
 The app is written in plain language for farmers, not for technical users.
 
+## Architecture Diagram
+![Architecture Diagram](./pest_terminator/assets/Pest_term_Arch_v8.jpg)
+
 ### How the pieces fit together
 
 ```
@@ -79,7 +82,7 @@ Restart the backend after changing Python code: `fastapi run` does not auto-relo
 |---|---|---|
 | `/` | GET | Health check |
 | `/api/predict` | POST | Upload an image (`file` form field) and get the predicted animal |
-| `/api/spray` | GET | Send the spray signal to the Arduino on `COM3` |
+| `/api/spray` | GET | Send the spray signal to the Arduino on `COM6` |
 
 ## AI model connection (Sai Donepudi)
 
@@ -164,3 +167,116 @@ trained species classifier, so farmers get a real prediction instead of demo dat
   (only the first sample alert has a photo right now).
 - Fill in the alert's species after a prediction.
 - Test the model on real field-camera photos; it has only been tested on the dataset so far.
+
+## Feature contributions (Asmitha D. aka RedShadow30)
+
+### Firebase authentication
+
+The app uses Firebase Authentication so users can register & sign in. Firebase manages the auth session.
+
+| File | Role |
+|---|---|
+| `lib/services/auth_service.dart` | Firebase register, login, sign-out, and current-user methods |
+| `lib/features/auth/login/screens/login.dart` | Login form and sign-in validation |
+| `lib/features/auth/login/screens/register.dart` | Account registration screen |
+| `lib/firebase_options.dart` | Platform-specific Firebase configuration loaded from the app environment |
+
+### Reports and Investigate screens
+
+The pest-alert experience: alert search and grouping by month, priority and status colors, summary counts, investigation details, and results cards.
+The screens uses temporary alert data until Firestore is connected.
+
+| File | Role |
+|---|---|
+| `lib/features/reports/models/pest_alert.dart` | Pest alert, priority, status, date, and search fields |
+| `lib/features/reports/screens/report_screen.dart` | Alert search, summary, timeline, and monthly grouping |
+| `lib/features/investigate/screens/investigate_screen.dart` | Alert details, prediction controls, results, and spray action |
+| `lib/features/reports/controllers/alert_controller.dart` | Alert selection, filtering, loading, and prediction state |
+
+### Spray button and Arduino control
+
+The **Spray pesticide** button connects to FastAPI backend and then an Arduino relay. The app sends a spray request, the backend opens the Arduino serial connection, and the Arduino turns the relay (LED) on for a short time before turning it off.
+Represents pesticide being sprayed.
+
+| File | Role |
+|---|---|
+| `lib/services/spray_service.dart` | Calls `GET /api/spray` and reports request failures |
+| `backend/main.py` | Opens the Arduino serial port and sends `1` / `0` spray commands |
+| `arduino/spray.cpp` | Receives serial commands and controls the relay |
+
+### MQTT and AWS pest detection pipeline
+
+The edge-to-cloud alert pipeline: An Arduino publishes a pest image filename and timestamp through a Python bridge, an MQTT subscriber runs classification, and high-confidence detections are sent to AWS IoT and trigger a relay on Arduino (no Wifi here). MQTT keeps the detection queued when the network is unavailable (QoS1), while the bridge still signals the Arduino locally.
+
+| File | Role |
+|---|---|
+| `arduino/dataSupply.cpp` | Sends image filenames and timestamps from the Arduino, relay (LED) alert |
+| `backend/app/features/mqtt/bridge.py` | Reads Arduino serial data and publishes MQTT messages |
+| `backend/app/features/mqtt/subscriber.py` | Runs the model and forwards confidence above 0.70 to AWS |
+| `aws/lambda_func.py` | Writes the detection and optional S3 action-plan PDF URL to Firestore |
+
+#### How to run this pipeline
+
+Subscribe AWS IoT Core's MQTT Test Client to "pest/detections" topic.
+
+Terminal 1 (PowerShell as Admin): Start Mosquitto Broker
+```
+net stop mosquitto
+& "C:\Program Files\mosquitto\mosquitto.exe" -c "C:\Program Files\mosquitto\mosquitto.conf" -v
+```
+Terminal 2 (Bash): Optional - Monitor topic
+```
+"C:\Program Files\mosquitto\mosquitto_sub.exe" -h 127.0.0.1 -t "pest_images/" -v
+```
+Terminal 3 (Bash): Run MQTT Subscriber to pest_images topic
+```
+cd backend
+python -m app.features.mqtt.subscriber
+```
+Terminal 4 (Bash): Run Arduino bridge
+```
+cd backend
+python -m app.features.mqtt.bridge
+```
+
+Two bridges
+- **Serial bridge** = `bridge.py` (Arduino ↔ MQTT)
+- **Cloud bridge** = the built-in Mosquitto bridge (laptop broker <-> AWS IoT)
+
+## The flow
+
+```
+Arduino ──USB serial──► bridge.py ──► Mosquitto (laptop) ──► subscriber.py
+                                            │                      │
+                                            │◄── pest/detections ──┘
+                                            │
+                                  cloud bridge (TLS, port 8883)
+                                            ▼
+                                      AWS IoT Core
+```
+
+### Step by step
+
+1. **Arduino** reads its sensor and sends data as text over the USB serial port. Knows nothing about MQTT or the network.
+2. **`bridge.py`** (the serial bridge) reads the serial port and publishes each reading as an MQTT message to the local Mosquitto broker. Translates serial into MQTT.
+3. **Mosquitto**, running on the laptop, is the central message hub. Programs publish to named topics and others subscribe to them.
+4. **`subscriber.py`** subscribes to the readings, applies the logic (for example, deciding whether it's a pest detection), and publishes the result to the topic `pest/detections` with QoS 1.
+5. **The cloud bridge** is configured in `mosquitto.conf`. Any message published to `pest/detections` is automatically forwarded to AWS IoT Core over an encrypted TLS connection on port 8883, authenticated with a certificate. No Python code is involved in this step.
+6. **AWS IoT Core** receives the message on `pest/detections`. From there it can be viewed in the MQTT test client and routed to AWS Lambda.
+7. **AWS Lambda** reads all the messages in pest/detections. Uses pest species name to retrieve it's action plan from S3 bucket (if exists). Writes the pest alert + respective action to the "detections" collection in Firestore.
+8. **App** updates the reports screen with the pest alerts from "detections" collection.
+
+### Design Notes
+
+- **Each piece does one job.** The Arduino senses, `bridge.py` translates, `subscriber.py` decides, and Mosquitto delivers. You can change one without touching the others.
+- **Only Mosquitto talks to the cloud.** The scripts need no AWS code or certificates, and the certificates live in one place.
+- **Offline tolerance.** With QoS 1, a persistent session, and `persistence true`, messages queue up in mosquitto.db (on laptop/edge) if the internet drops and are sent when it returns, up to the queue limit.
+- **Security.** AWS only accepts connections with the right certificate, and the certificate's policy limits what the laptop is allowed to publish.
+- **Other.** Arduino programs and AWS scripts do not run on app. They are added to repo for future reference.
+
+### What's next
+- Experiment ideal confidence score threshold. (adjusting threshold to find lowest False Negative/False Positive cases. Lower FN is more optimal in this use case because it means detected pest is not discarded.)
+- Firestore to app connection for real-time alerts data in app (user-specific).
+- ESP32-CAM connection for images to be sent rather than filename. (We tried before but try again harder lol)
+- Agents triggered by AWS Lambda if the pest guide/action plan does not exist in S3. Agents research and create a pest-specific action plan for user and store in S3 for future detections.
+- Spray API as POST request and connected to MQTT pest/alerts topic.
