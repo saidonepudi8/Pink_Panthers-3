@@ -24,7 +24,7 @@ them early:
 The app is written in plain language for farmers, not for technical users.
 
 ## Architecture Diagram
-![Architecture Diagram](./pest_terminator/assets/Pest_term_Arch_v8.jpg)
+![Architecture Diagram](./pest_terminator/assets/Pest_term_Arch_v10.jpg)
 
 ### How the pieces fit together
 
